@@ -99,6 +99,7 @@ export function AssistantScreen() {
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
   const [status, setStatus] = useState<AssistantStatus>('idle');
   const [textInput, setTextInput] = useState('');
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const engineRef = useRef(createConversationEngine());
   const transcriptRef = useRef<HTMLDivElement>(null);
   const utteranceRef = useRef<number>(0);
@@ -125,9 +126,10 @@ export function AssistantScreen() {
 
     setTurns((t) => [...t, { id: uid(), role: 'user', text: trimmed }]);
     setStatus('processing');
+    setVoiceNotice(null);
 
     const engine = engineRef.current;
-    const reply = engine.respond(trimmed);
+    const reply = engine.respond(trimmed, languageRef.current);
     const turnId = ++utteranceRef.current;
 
     window.setTimeout(() => {
@@ -140,6 +142,9 @@ export function AssistantScreen() {
         muted: mutedRef.current,
         onEnd: () => {
           setStatus((s) => (s === 'speaking' ? 'idle' : s));
+        },
+        onVoiceMissing: () => {
+          setVoiceNotice(languageRef.current);
         },
       });
       if (mutedRef.current) setStatus('idle');
@@ -174,6 +179,7 @@ export function AssistantScreen() {
     cancelSpeech();
     engineRef.current = createConversationEngine();
     setTurns([]);
+    setVoiceNotice(null);
     setStatus('idle');
   }
 
@@ -296,6 +302,21 @@ export function AssistantScreen() {
                 onDismiss={handleDismissError}
                 onRetry={handleRetry}
               />
+            )}
+
+            {voiceNotice && (
+              <div
+                className="mt-4 inline-flex max-w-md items-start gap-2.5 rounded-2xl border border-saffron-300 bg-saffron-50 px-4 py-3 text-left"
+                role="alert"
+              >
+                <VolumeX className="mt-0.5 h-4 w-4 shrink-0 text-saffron-700" />
+                <p className="text-xs leading-relaxed text-saffron-900">
+                  {voiceNotice === 'hi' && 'Your browser or device does not have a Hindi voice installed, so I cannot speak Hindi aloud. The reply is shown as text — you can read it, and Hindi recognition still works.'}
+                  {voiceNotice === 'kn' && 'Your browser or device does not have a Kannada voice installed, so I cannot speak Kannada aloud. The reply is shown as text — you can read it, and Kannada recognition still works.'}
+                  {voiceNotice === 'en' && 'No English speech voice is available on this device, so I cannot speak aloud. The reply is shown as text.'}
+                  {voiceNotice === 'hinglish' && 'No English speech voice is available on this device, so I cannot speak aloud. The reply is shown as text.'}
+                </p>
+              </div>
             )}
 
             {/* Cancel / retry while listening */}
