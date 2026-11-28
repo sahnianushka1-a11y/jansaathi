@@ -1,4 +1,12 @@
-export type Screen = 'home' | 'assistant' | 'discover' | 'detail' | 'checklist' | 'profile';
+export type Screen =
+  | 'home'
+  | 'assistant'
+  | 'discover'
+  | 'detail'
+  | 'checklist'
+  | 'profile'
+  | 'explain'
+  | 'apply';
 
 export type Language = 'en' | 'hi' | 'kn' | 'hinglish';
 
@@ -33,6 +41,41 @@ export interface ChecklistState {
   [opportunityId: string]: string[];
 }
 
+export interface ShortlistEntry {
+  opportunityId: string;
+  addedAt: number;
+}
+
+export type ApplicationStatus = 'draft' | 'in-progress' | 'confirmed';
+
+export interface ApplicationDraft {
+  opportunityId: string;
+  answers: Record<string, string>;
+  /** Index of the question the user is on (length of question list = done). */
+  currentStep: number;
+  status: ApplicationStatus;
+  updatedAt: number;
+}
+
+export type FieldType = 'text' | 'date' | 'email' | 'phone' | 'state' | 'education' | 'income' | 'number';
+
+export interface ApplicationField {
+  id: string;
+  /** Label used on the form and the review screen. */
+  label: string;
+  type: FieldType;
+  required: boolean;
+  placeholder?: string;
+}
+
+export interface FormSchema {
+  fields: ApplicationField[];
+}
+
+export function fieldLabel(field: ApplicationField): string {
+  return field.label;
+}
+
 export interface Profile {
   name: string;
   education: string;
@@ -40,6 +83,13 @@ export interface Profile {
   language: Language;
   annualIncome: string;
   category: string;
+}
+
+export interface DeadlineReminder {
+  opportunityId: string;
+  /** Timestamp of the last time JANSAATHI spoke a reminder for this entry. */
+  lastRemindedAt: number | null;
+  dismissedUntil: number | null;
 }
 
 export const LANGUAGES: { value: Language; label: string; native: string }[] = [
@@ -79,3 +129,8 @@ export const INCOME_RANGES = [
 export const CATEGORIES = [
   'General', 'OBC', 'SC', 'ST', 'EWS', 'Prefer not to say',
 ];
+
+/** All opportunities whose deadline is within this many days get voice reminders. */
+export const REMINDER_WINDOW_DAYS = 14;
+/** Minimum gap between two spoken reminders for the same opportunity (ms). */
+export const REMINDER_COOLDOWN_MS = 1000 * 60 * 60 * 4; // 4 hours

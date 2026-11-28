@@ -42,6 +42,7 @@ interface SpeakOptions {
 export function useSpeechSynthesis() {
   const [supported] = useState(() => typeof window !== 'undefined' && 'speechSynthesis' in window);
   const [speaking, setSpeaking] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [voicesReady, setVoicesReady] = useState(false);
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
 
@@ -61,6 +62,19 @@ export function useSpeechSynthesis() {
     if (!supported) return;
     window.speechSynthesis.cancel();
     setSpeaking(false);
+    setPaused(false);
+  }, [supported]);
+
+  const pause = useCallback(() => {
+    if (!supported) return;
+    window.speechSynthesis.pause();
+    setPaused(true);
+  }, [supported]);
+
+  const resume = useCallback(() => {
+    if (!supported) return;
+    window.speechSynthesis.resume();
+    setPaused(false);
   }, [supported]);
 
   const speak = useCallback(
@@ -102,5 +116,5 @@ export function useSpeechSynthesis() {
 
   useEffect(() => cancel, [cancel]);
 
-  return { supported, speaking, voicesReady, speak, cancel };
+  return { supported, speaking, paused, voicesReady, speak, cancel, pause, resume };
 }

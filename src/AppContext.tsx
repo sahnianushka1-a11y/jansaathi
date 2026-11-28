@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ChecklistState, Language, Profile, Screen } from './types';
+import type {
+  ApplicationDraft, ChecklistState, Language, Profile, Screen, ShortlistEntry,
+} from './types';
+import { REMINDER_COOLDOWN_MS, REMINDER_WINDOW_DAYS } from './types';
 
 const STORAGE_KEY = 'jansaathi:v1';
 
@@ -10,6 +13,9 @@ interface PersistedState {
   language: Language;
   muted: boolean;
   lastScreen: Screen;
+  shortlist: ShortlistEntry[];
+  applications: Record<string, ApplicationDraft>;
+  reminderLog: Record<string, { lastRemindedAt: number | null; dismissedUntil: number | null }>;
 }
 
 const DEFAULT_PROFILE: Profile = {
@@ -27,6 +33,9 @@ const DEFAULTS: PersistedState = {
   language: 'en',
   muted: false,
   lastScreen: 'home',
+  shortlist: [],
+  applications: {},
+  reminderLog: {},
 };
 
 function loadState(): PersistedState {
@@ -40,6 +49,9 @@ function loadState(): PersistedState {
       language: parsed.language ?? DEFAULTS.language,
       muted: parsed.muted ?? DEFAULTS.muted,
       lastScreen: parsed.lastScreen ?? DEFAULTS.lastScreen,
+      shortlist: parsed.shortlist ?? DEFAULTS.shortlist,
+      applications: parsed.applications ?? DEFAULTS.applications,
+      reminderLog: parsed.reminderLog ?? DEFAULTS.reminderLog,
     };
   } catch {
     return DEFAULTS;
@@ -54,9 +66,13 @@ export interface AppContextValue {
   profile: Profile;
   language: Language;
   muted: boolean;
+  shortlist: ShortlistEntry[];
+  applications: Record<string, ApplicationDraft>;
   navigate: (screen: Screen) => void;
   openOpportunity: (id: string) => void;
   askAssistant: (query: string) => void;
+  explainWithAssistant: (id: string) => void;
+  applyWithAssistant: (id: string) => void;
   consumePendingQuery: () => void;
   setLanguage: (lang: Language) => void;
   setMuted: (muted: boolean) => void;
@@ -64,6 +80,14 @@ export interface AppContextValue {
   toggleDocument: (opportunityId: string, documentName: string) => void;
   isDocumentChecked: (opportunityId: string, documentName: string) => boolean;
   checklistProgress: (opportunityId: string, masterList: string[]) => { done: number; total: number };
+  isShortlisted: (opportunityId: string) => boolean;
+  addToShortlist: (opportunityId: string) => void;
+  removeFromShortlist: (opportunityId: string) => void;
+  saveApplicationDraft: (opportunityId: string, draft: Omit<ApplicationDraft, 'opportunityId' | 'updatedAt'>) => void;
+  getApplicationDraft: (opportunityId: string) => ApplicationDraft | null;
+  markReminderSpoken: (opportunityId: string) => void;
+  snoozeReminder: (opportunityId: string) => void;
+  shouldRemind: (opportunityId: string, deadlineISO: string) => boolean;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -96,6 +120,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const askAssistant = useCallback((query: string) => {
     setPendingAssistantQuery(query);
     setScreen('assistant');
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  const explainWithAssistant = useCallback((id: string) => {
+    setSelectedOpportunityId(id);
+    setScreen('explain');
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  const applyWithAssistant = useCallback((id: string) => {
+    setSelectedOpportunityId(id);
+    setScreen('apply');
     window.scrollTo({ top: 0 });
   }, []);
 
@@ -138,6 +174,75 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [state.checklist]
   );
 
+  const isShortlisted = useCallback(
+    (opportunityId: string) => state.shortlist.some((e) => e.opportunityId === opportunityId),
+    [state.shortlist]
+  );
+
+  const addToShortlist = useCallback((opportunityId: string) => {
+    setState((s) => {
+      if (s.shortlist.some((e) => e.opportunityId === opportunityId)) return s; // no duplicates
+      return { ...s, shortlist: [...s.shortlist, { opportunityId, addedAt: Date.now() }] };
+    });
+  }, []);
+
+  const removeFromShortlist = useCallback((opportunityId: string) => {
+    setState((s) => ({
+      ...s,
+      shortlist: s.shortlist.filter((e) => e.opportunityId !== opportunityId),
+    }));
+  }, []);
+
+  const saveApplicationDraft = useCallback(
+    (opportunityId: string, draft: Omit<ApplicationDraft, 'opportunityId' | 'updatedAt'>) => {
+      setState((s) => ({
+        ...s,
+        applications: {
+          ...s.applications,
+          [opportunityId]: { ...draft, opportunityId, updatedAt: Date.now() },
+        },
+      }));
+    },
+    []
+  );
+
+  const getApplicationDraft = useCallback(
+    (opportunityId: string) => state.applications[opportunityId] ?? null,
+    [state.applications]
+  );
+
+  const markReminderSpoken = useCallback((opportunityId: string) => {
+    setState((s) => ({
+      ...s,
+      reminderLog: {
+        ...s.reminderLog,
+        [opportunityId]: { ...s.reminderLog[opportunityId], lastRemindedAt: Date.now(), dismissedUntil: null },
+      },
+    }));
+  }, []);
+
+  const snoozeReminder = useCallback((opportunityId: string) => {
+    setState((s) => ({
+      ...s,
+      reminderLog: {
+        ...s.reminderLog,
+        [opportunityId]: { ...s.reminderLog[opportunityId], dismissedUntil: Date.now() + REMINDER_COOLDOWN_MS },
+      },
+    }));
+  }, []);
+
+  const shouldRemind = useCallback(
+    (opportunityId: string, deadlineISO: string) => {
+      const days = Math.ceil((new Date(deadlineISO).getTime() - Date.now()) / 86_400_000);
+      if (days < 0 || days > REMINDER_WINDOW_DAYS) return false;
+      const entry = state.reminderLog[opportunityId];
+      if (entry?.dismissedUntil && Date.now() < entry.dismissedUntil) return false;
+      if (entry?.lastRemindedAt && Date.now() - entry.lastRemindedAt < REMINDER_COOLDOWN_MS) return false;
+      return true;
+    },
+    [state.reminderLog]
+  );
+
   const value = useMemo<AppContextValue>(
     () => ({
       screen,
@@ -147,9 +252,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       profile: state.profile,
       language: state.language,
       muted: state.muted,
+      shortlist: state.shortlist,
+      applications: state.applications,
       navigate,
       openOpportunity,
       askAssistant,
+      explainWithAssistant,
+      applyWithAssistant,
       consumePendingQuery,
       setLanguage,
       setMuted,
@@ -157,11 +266,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toggleDocument,
       isDocumentChecked,
       checklistProgress,
+      isShortlisted,
+      addToShortlist,
+      removeFromShortlist,
+      saveApplicationDraft,
+      getApplicationDraft,
+      markReminderSpoken,
+      snoozeReminder,
+      shouldRemind,
     }),
     [
       screen, selectedOpportunityId, pendingAssistantQuery, state.checklist, state.profile,
-      state.language, state.muted, navigate, openOpportunity, askAssistant, consumePendingQuery,
-      setLanguage, setMuted, updateProfile, toggleDocument, isDocumentChecked, checklistProgress,
+      state.language, state.muted, state.shortlist, state.applications, state.reminderLog,
+      navigate, openOpportunity, askAssistant, explainWithAssistant, applyWithAssistant,
+      consumePendingQuery, setLanguage, setMuted, updateProfile, toggleDocument,
+      isDocumentChecked, checklistProgress, isShortlisted, addToShortlist, removeFromShortlist,
+      saveApplicationDraft, getApplicationDraft, markReminderSpoken, snoozeReminder, shouldRemind,
     ]
   );
 
