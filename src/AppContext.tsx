@@ -61,7 +61,7 @@ export interface AppContextValue {
   setLanguage: (lang: Language) => void;
   setMuted: (muted: boolean) => void;
   updateProfile: (patch: Partial<Profile>) => void;
-  toggleDocument: (opportunityId: string, documentName: string, masterList: string[]) => void;
+  toggleDocument: (opportunityId: string, documentName: string) => void;
   isDocumentChecked: (opportunityId: string, documentName: string) => boolean;
   checklistProgress: (opportunityId: string, masterList: string[]) => { done: number; total: number };
 }

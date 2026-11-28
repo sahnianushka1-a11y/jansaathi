@@ -1,37 +1,28 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Mic, Volume2, VolumeX, Trash2, Send, Sparkles, AudioLines, Cpu, Loader2,
+  Ban, X, MicOff, RotateCcw,
 } from 'lucide-react';
 import { useApp } from '../AppContext';
 import { STARTER_PROMPTS } from '../data/opportunities';
 import { LANGUAGES } from '../types';
 import type { AssistantStatus, ConversationTurn, Language } from '../types';
+import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
+import type { RecognitionError } from '../hooks/useSpeechRecognition';
+import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
+import { createConversationEngine } from '../lib/conversationEngine';
 
 function uid() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-const IDLE_REPLIES: Record<Language, string[]> = {
-  en: [
-    'Thank you for telling me. Based on what you shared, I found some opportunities that could help you — take a look at the results on your Discover page. Would you like to hear about the best match?',
-    'That is a very good situation to work with. There are schemes that support people exactly like you. You can open “Discover opportunities” to see your matches.',
-    'I understand. Let me note that down. When you are ready, check the Discover page — I have shortlisted a few opportunities for you.',
-  ],
-  hi: [
-    'बताने के लिए धन्यवाद। आपकी बात के आधार पर मैंने कुछ योजनाएँ ढूँढी हैं — आप “Discover opportunities” पेज पर उन्हें देख सकते हैं।',
-    'बहुत अच्छा। आपके जैसे लोगों के लिए कई सरकारी योजनाएँ हैं। Discover पेज पर आपके लिए सुझाई गई योजनाएँ देखिए।',
-    'मैं समझ गया। जब आप तैयार हों, Discover पेज देखिए — मैंने आपके लिए कुछ अवसर चुने हैं।',
-  ],
-  kn: [
-    'ಹೇಳಿದಕ್ಕೆ ಧನ್ಯವಾದಗಳು. ನಿಮ್ಮ ಮಾತಿನ ಆಧಾರದ ಮೇಲೆ ಕೆಲವು ಯೋಜನೆಗಳನ್ನು ಹುಡುಕಿದ್ದೇನೆ — “Discover opportunities” ಪುಟದಲ್ಲಿ ನೋಡಬಹುದು.',
-    'ಚೆನ್ನಾಗಿದೆ. ನಿಮ್ಮಂತಹ ಜನರಿಗೆ ಅನೇಕ ಸರ್ಕಾರಿ ಯೋಜನೆಗಳಿವೆ. Discover ಪುಟದಲ್ಲಿ ಸೂಚಿಸಿದ ಅವಕಾಶಗಳನ್ನು ನೋಡಿ.',
-    'ತಿಳಿದುಕೊಂಡೆನು. ಸಿದ್ಧವಾದಾಗ Discover ಪುಟವನ್ನು ನೋಡಿ — ನಿಮಗಾಗಿ ಕೆಲವು ಅವಕಾಶಗಳನ್ನು ಆಯ್ಕೆ ಮಾಡಿದ್ದೇನೆ.',
-  ],
-  hinglish: [
-    'Batane ke liye shukriya. Aapki baat ke hisaab se maine kuch schemes dhoondhi hain — “Discover opportunities” page par dekh sakte hain.',
-    'Bahut badhiya. Aapke jaise logon ke liye kai government schemes hain. Discover page par aapke liye sujhaaye opportunities dekhiye.',
-    'Samajh gaya. Jab ready hon, Discover page dekhiye — maine aapke liye kuch opportunities shortlist ki hain.',
-  ],
+const RECOGNITION_LOCALES: Record<Language, string> = {
+  en: 'en-IN',
+  hi: 'hi-IN',
+  kn: 'kn-IN',
+  // Hinglish: Indian English recognition; Hindi words are kept when the
+  // browser's hi-IN lexicon surfaces them via alternatives
+  hinglish: 'en-IN',
 };
 
 const LISTENING_BARS = [0.9, 0.6, 1.0, 0.75, 0.5, 0.85, 0.65, 1.0, 0.7, 0.55, 0.9, 0.6, 0.8, 0.5, 0.95, 0.65, 0.75, 0.5, 0.85, 0.6];
@@ -67,79 +58,157 @@ function StatusPill({ status }: { status: AssistantStatus }) {
   );
 }
 
+function ErrorBanner({ error, onDismiss, onRetry }: {
+  error: RecognitionError;
+  onDismiss: () => void;
+  onRetry: () => void;
+}) {
+  const MicIcon = error.code === 'not-allowed' || error.code === 'audio-capture' ? MicOff : RotateCcw;
+  return (
+    <div
+      className="mx-4 mt-4 flex items-start gap-3 rounded-2xl border border-saffron-300 bg-saffron-50 p-4 text-left sm:mx-8"
+      role="alert"
+    >
+      <MicIcon className="mt-0.5 h-5 w-5 shrink-0 text-saffron-700" />
+      <div className="flex-1">
+        <p className="text-sm font-semibold text-saffron-900">{error.message}</p>
+        <div className="mt-2 flex gap-3">
+          <button
+            onClick={onRetry}
+            className="text-xs font-bold uppercase tracking-wide text-forest-700 underline decoration-2 underline-offset-2 hover:text-forest-900"
+          >
+            Try again
+          </button>
+          <button
+            onClick={onDismiss}
+            className="text-xs font-bold uppercase tracking-wide text-ink-400 underline decoration-2 underline-offset-2 hover:text-ink-700"
+          >
+            Dismiss
+          </button>
+        </div>
+      </div>
+      <button onClick={onDismiss} aria-label="Dismiss error" className="shrink-0 text-saffron-700 hover:text-saffron-900">
+        <X className="h-4 w-4" />
+      </button>
+    </div>
+  );
+}
+
 export function AssistantScreen() {
   const { language, setLanguage, muted, setMuted, pendingAssistantQuery, consumePendingQuery, navigate } = useApp();
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
   const [status, setStatus] = useState<AssistantStatus>('idle');
   const [textInput, setTextInput] = useState('');
-  const timers = useRef<number[]>([]);
+  const engineRef = useRef(createConversationEngine());
   const transcriptRef = useRef<HTMLDivElement>(null);
+  const utteranceRef = useRef<number>(0);
+  const languageRef = useRef(language);
+  languageRef.current = language;
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
 
-  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  const { speak, cancel: cancelSpeech } = useSpeechSynthesis();
 
-  useEffect(() => {
-    transcriptRef.current?.scrollTo({ top: transcriptRef.current.scrollHeight, behavior: 'smooth' });
-  }, [turns, status]);
+  const handleFinalTranscript = useCallback((transcript: string) => {
+    processUserMessage(transcript);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
+  const recognition = useSpeechRecognition({
+    lang: RECOGNITION_LOCALES[language],
+    onFinalResult: handleFinalTranscript,
+  });
+
+  function processUserMessage(text: string) {
+    const trimmed = text.trim();
+    if (!trimmed || status === 'processing' || status === 'speaking') return;
+
+    setTurns((t) => [...t, { id: uid(), role: 'user', text: trimmed }]);
+    setStatus('processing');
+
+    const engine = engineRef.current;
+    const reply = engine.respond(trimmed);
+    const turnId = ++utteranceRef.current;
+
+    window.setTimeout(() => {
+      if (turnId !== utteranceRef.current) return;
+      setTurns((t) => [...t, { id: uid(), role: 'assistant', text: reply.text }]);
+      setStatus('speaking');
+      speak({
+        text: reply.text,
+        lang: languageRef.current,
+        muted: mutedRef.current,
+        onEnd: () => {
+          setStatus((s) => (s === 'speaking' ? 'idle' : s));
+        },
+      });
+      if (mutedRef.current) setStatus('idle');
+    }, 700);
+  }
+
+  function toggleMic() {
+    if (recognition.listening) {
+      recognition.stop();
+      return;
+    }
+    if (status === 'processing' || status === 'speaking') {
+      cancelSpeech();
+      setStatus('idle');
+      return;
+    }
+    recognition.clearError();
+    recognition.start();
+  }
+
+  function handleRetry() {
+    recognition.clearError();
+    recognition.start();
+  }
+
+  function handleDismissError() {
+    recognition.clearError();
+  }
+
+  function clearConversation() {
+    recognition.stop();
+    cancelSpeech();
+    engineRef.current = createConversationEngine();
+    setTurns([]);
+    setStatus('idle');
+  }
+
+  // Starter prompt / landing-page question: stop any active mic first
   useEffect(() => {
     if (!pendingAssistantQuery) return;
-    send(pendingAssistantQuery);
+    recognition.stop();
+    cancelSpeech();
+    setStatus('idle');
+    processUserMessage(pendingAssistantQuery);
     consumePendingQuery();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingAssistantQuery]);
 
-  function send(text: string) {
-    const trimmed = text.trim();
-    if (!trimmed || status !== 'idle') return;
-    setTurns((t) => [...t, { id: uid(), role: 'user', text: trimmed }]);
-    setStatus('processing');
-    timers.current.push(
-      window.setTimeout(() => {
-        const replies = IDLE_REPLIES[language];
-        const reply = replies[Math.floor(Math.random() * replies.length)];
-        setTurns((t) => [...t, { id: uid(), role: 'assistant', text: reply }]);
-        if (muted) {
-          setStatus('idle');
-        } else {
-          setStatus('speaking');
-          timers.current.push(window.setTimeout(() => setStatus('idle'), 2600));
-        }
-      }, 1800)
-    );
-  }
+  // If listening is active while the assistant speaks, pause mic to avoid feedback loops
+  useEffect(() => {
+    if (status === 'speaking' || status === 'processing') {
+      if (recognition.listening) recognition.stop();
+    }
+  }, [status, recognition]);
 
-  function toggleMic() {
-    if (status !== 'idle') return;
-    setStatus('listening');
-    timers.current.push(
-      window.setTimeout(() => {
-        setStatus('processing');
-        timers.current.push(
-          window.setTimeout(() => {
-            const heard = language === 'hi' ? 'मुझे स्कॉलरशिप चाहिए।'
-              : language === 'kn' ? 'ನನಗೆ ವಿದ್ಯಾರ್ಥಿವೇತನ ಬೇಕು.'
-              : language === 'hinglish' ? 'Mujhe scholarship chahiye apni padhai ke liye.'
-              : 'I need a scholarship for my studies.';
-            send(heard);
-          }, 1400)
-        );
-      }, 2600)
-    );
-  }
-
-  function clearConversation() {
-    timers.current.forEach(clearTimeout);
-    timers.current = [];
-    setTurns([]);
-    setStatus('idle');
-  }
+  useEffect(() => {
+    transcriptRef.current?.scrollTo({ top: transcriptRef.current.scrollHeight, behavior: 'smooth' });
+  }, [turns, status, recognition.interim]);
 
   const statusHint = useMemo(() => ({
     idle: 'Tap the microphone and speak — or type below.',
     listening: 'I am listening… speak naturally, take your time.',
     processing: 'One moment, I am looking for opportunities for you…',
-    speaking: 'Tap the microphone when you are ready to reply.',
+    speaking: 'Tap the microphone to interrupt, or wait for me to finish.',
   }[status]), [status]);
+
+  const showMicError = recognition.error && !recognition.listening;
+  const interimText = recognition.interim;
+  const hasStartedConversation = turns.length > 0 || status !== 'idle' || interimText.length > 0;
 
   return (
     <div className="mx-auto max-w-3xl px-4 pb-28 pt-6 sm:px-6 md:pb-12">
@@ -160,7 +229,10 @@ export function AssistantScreen() {
           </label>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setMuted(!muted)}
+              onClick={() => {
+                setMuted(!muted);
+                if (!muted) cancelSpeech();
+              }}
               className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold transition-colors ${
                 muted ? 'border-danger/30 bg-red-50 text-danger' : 'border-parchment-300 bg-white text-ink-700 hover:border-forest-300'
               }`}
@@ -198,7 +270,7 @@ export function AssistantScreen() {
               )}
               <button
                 onClick={toggleMic}
-                disabled={status !== 'idle' && status !== 'listening'}
+                disabled={recognition.supported === false}
                 className={`relative flex h-28 w-28 items-center justify-center rounded-full text-white shadow-deep transition-all duration-300 sm:h-32 sm:w-32 ${
                   status === 'idle'
                     ? 'bg-forest-700 hover:scale-105 hover:bg-forest-800 active:scale-95'
@@ -218,7 +290,26 @@ export function AssistantScreen() {
               <p className="text-sm font-medium text-ink-500">{statusHint}</p>
             </div>
 
-            {turns.length === 0 && status === 'idle' && (
+            {showMicError && recognition.error && (
+              <ErrorBanner
+                error={recognition.error}
+                onDismiss={handleDismissError}
+                onRetry={handleRetry}
+              />
+            )}
+
+            {/* Cancel / retry while listening */}
+            {status === 'listening' && (
+              <button
+                onClick={() => { recognition.stop(); setStatus('idle'); }}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-parchment-300 bg-white px-4 py-1.5 text-xs font-bold text-ink-500 transition-colors hover:border-danger/40 hover:text-danger"
+              >
+                <Ban className="h-3.5 w-3.5" />
+                Cancel listening
+              </button>
+            )}
+
+            {turns.length === 0 && status === 'idle' && !recognition.error && (
               <div className="mt-7">
                 <p className="flex items-center justify-center gap-1.5 text-xs font-bold uppercase tracking-wider text-ink-400">
                   <Sparkles className="h-3.5 w-3.5 text-saffron-500" />
@@ -228,7 +319,7 @@ export function AssistantScreen() {
                   {STARTER_PROMPTS.map((p) => (
                     <button
                       key={p.id}
-                      onClick={() => send(p.query)}
+                      onClick={() => { recognition.stop(); cancelSpeech(); processUserMessage(p.query); }}
                       className="rounded-full border border-forest-200 bg-white px-4 py-2 text-sm font-semibold text-forest-800 shadow-sm transition-all duration-200 hover:border-forest-400 hover:bg-forest-50 active:scale-95"
                     >
                       {p.label}
@@ -241,7 +332,7 @@ export function AssistantScreen() {
         </div>
 
         {/* Transcript */}
-        {turns.length > 0 && (
+        {hasStartedConversation && (
           <div className="border-t border-parchment-200">
             <div ref={transcriptRef} className="thin-scroll max-h-72 space-y-3 overflow-y-auto px-4 py-4 sm:px-6" aria-live="polite">
               {turns.map((t) => (
@@ -260,6 +351,18 @@ export function AssistantScreen() {
                   </div>
                 </div>
               ))}
+              {/* Live interim transcription while the user speaks */}
+              {interimText && (
+                <div className="flex justify-end">
+                  <div className="max-w-[85%] rounded-2xl rounded-br-md border border-dashed border-forest-300 bg-forest-50/70 px-4 py-2.5 text-sm leading-relaxed text-forest-800 sm:max-w-[75%]">
+                    <span className="mb-0.5 block text-[10px] font-bold uppercase tracking-wider text-forest-600">
+                      You · listening
+                    </span>
+                    {interimText}
+                    <span className="ml-0.5 inline-block h-3.5 w-0.5 animate-pulse bg-forest-600 align-middle" />
+                  </div>
+                </div>
+              )}
               {status === 'processing' && (
                 <div className="flex justify-start">
                   <div className="flex items-center gap-2 rounded-2xl rounded-bl-md bg-parchment-100 px-4 py-3 text-sm text-ink-400">
@@ -282,7 +385,14 @@ export function AssistantScreen() {
 
         {/* Text input fallback */}
         <form
-          onSubmit={(e) => { e.preventDefault(); send(textInput); setTextInput(''); }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            recognition.stop();
+            cancelSpeech();
+            const value = textInput;
+            setTextInput('');
+            processUserMessage(value);
+          }}
           className="flex items-center gap-2 border-t border-parchment-200 bg-parchment-50/70 p-3 sm:p-4"
         >
           <input
@@ -294,7 +404,7 @@ export function AssistantScreen() {
           />
           <button
             type="submit"
-            disabled={!textInput.trim() || status !== 'idle'}
+            disabled={!textInput.trim() || status === 'processing' || status === 'speaking'}
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-forest-700 text-white shadow-sm transition-all hover:bg-forest-800 active:scale-95 disabled:opacity-40"
             aria-label="Send message"
           >
@@ -304,7 +414,8 @@ export function AssistantScreen() {
       </div>
 
       <p className="mt-4 text-center text-xs text-ink-400">
-        Prototype note: voice replies are simulated for this build. Real speech recognition arrives in the next phase.
+        Voice input uses your browser&apos;s built-in speech recognition (works best in Chrome).
+        JANSAATHI replies are currently rule-based — Gemini integration comes next.
       </p>
     </div>
   );
