@@ -1,0 +1,48 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-parchment-50 text-ink-900 font-sans;
+  }
+  ::selection {
+    @apply bg-mint-200 text-forest-900;
+  }
+  :focus-visible {
+    outline: 2px solid theme('colors.forest.600');
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-forest-700 px-6 py-3.5 text-base font-semibold text-white shadow-sm transition-all duration-200 hover:bg-forest-800 hover:shadow-md active:scale-[0.98] disabled:opacity-50;
+  }
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-forest-200 bg-white px-6 py-3.5 text-base font-semibold text-forest-800 transition-all duration-200 hover:border-forest-300 hover:bg-forest-50 active:scale-[0.98] disabled:opacity-50;
+  }
+  .card {
+    @apply rounded-3xl border border-parchment-200 bg-white shadow-card;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold;
+  }
+}
+
+/* Nicer scrollbars inside transcript panels */
+.thin-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: theme('colors.parchment.300');
+  border-radius: 999px;
+}
