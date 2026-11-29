@@ -45,7 +45,7 @@ export function ExplainScreen() {
   }
 
   const flatUtterances = sections.flatMap((s) =>
-    s.sentences.map((sentence) => ({ sectionId: s.id, text: sentence }))
+    (s.sentences[language] ?? s.sentences.en).map((sentence) => ({ sectionId: s.id, text: sentence }))
   );
 
   function speakFrom(startIndex: number) {
@@ -183,7 +183,7 @@ export function ExplainScreen() {
                 {section.title[language as Language] ?? section.title.en}
               </h2>
               <div className="mt-2 space-y-1.5">
-                {section.sentences.map((sentence, i) => (
+                {(section.sentences[language] ?? section.sentences.en).map((sentence, i) => (
                   <p key={`${section.id}-${i}`} className="text-sm leading-relaxed text-ink-700">
                     {sentence}
                   </p>

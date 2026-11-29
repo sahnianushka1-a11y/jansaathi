@@ -9,7 +9,7 @@ import { useSpeechRecognition, friendlyError } from '../hooks/useSpeechRecogniti
 import type { RecognitionError } from '../hooks/useSpeechRecognition';
 import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import { getFormSchema, getQuestions, missingFields, validateAnswer } from '../lib/applicationFlow';
-import { LANGUAGES, RECOGNITION_LOCALES } from '../types';
+import { RECOGNITION_LOCALES } from '../types';
 
 type Phase = 'intro' | 'questions' | 'confirm' | 'done';
 
@@ -100,12 +100,13 @@ export function ApplyScreen() {
   }
 
   function resumeDraft() {
-    if (!savedDraft) return;
+    if (!savedDraft || !opportunity) return;
     setAnswers(savedDraft.answers);
-    setStep(Math.min(savedDraft.currentStep, questions.length - 1));
+    const resumeAt = Math.min(savedDraft.currentStep, questions.length - 1);
+    setStep(resumeAt);
     setPhase(savedDraft.status === 'confirmed' ? 'done' : 'questions');
-    setQuestionCount(Math.min(savedDraft.currentStep, questions.length - 1) + 1);
-    const q = questions[Math.min(savedDraft.currentStep, questions.length - 1)];
+    setQuestionCount(resumeAt + 1);
+    const q = questions[resumeAt];
     if (q && savedDraft.status !== 'confirmed') {
       setConversation([{ role: 'assistant', text: `Let's continue where we left off. ${q.prompt}` }]);
       sayThis(`Let's continue where we left off. ${q.prompt}`);
@@ -169,6 +170,7 @@ export function ApplyScreen() {
   }
 
   function finishQuestions() {
+    if (!opportunity) return;
     setPhase('confirm');
     const missing = missingFields(schema, { opportunityId: opportunity.id, answers, currentStep: 0, status: 'in-progress', updatedAt: 0 });
     const reply = missing.length === 0
@@ -179,6 +181,7 @@ export function ApplyScreen() {
   }
 
   function confirmApplication() {
+    if (!opportunity) return;
     saveApplicationDraft(opportunity.id, { answers, currentStep: questions.length, status: 'confirmed' });
     setPhase('done');
     const reply = 'Your application draft is saved on this device. Nothing has been submitted to any government portal yet — you must apply on the official website yourself.';

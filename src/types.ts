@@ -134,3 +134,13 @@ export const CATEGORIES = [
 export const REMINDER_WINDOW_DAYS = 14;
 /** Minimum gap between two spoken reminders for the same opportunity (ms). */
 export const REMINDER_COOLDOWN_MS = 1000 * 60 * 60 * 4; // 4 hours
+
+/** Speech recognition locales per app language. */
+export const RECOGNITION_LOCALES: Record<Language, string> = {
+  en: 'en-IN',
+  hi: 'hi-IN',
+  kn: 'kn-IN',
+  // Hinglish: Indian English recognition; Hindi words are kept where the
+  // browser recognises them
+  hinglish: 'en-IN',
+};

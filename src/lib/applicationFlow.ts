@@ -43,8 +43,14 @@ const EMAIL_FIELD: ApplicationField = { id: 'email', label: 'Email address', typ
 const PHONE_FIELD: ApplicationField = { id: 'phone', label: 'Mobile number', type: 'phone', required: true, placeholder: '10-digit mobile' };
 
 function baseQuestions(fields: ApplicationField[], language: Language): QuestionPrompt[] {
-  const t = (en: string, hi: string, kn: string, hg: string) =>
-    ({ en, hi, kn, hg }[language]);
+  const t = (en: string, hi: string, kn: string, hg: string): string => {
+    switch (language) {
+      case 'hi': return hi;
+      case 'kn': return kn;
+      case 'hinglish': return hg;
+      default: return en;
+    }
+  };
 
   return fields.map((field) => {
     switch (field.id) {
@@ -314,7 +320,7 @@ export function validateAnswer(field: ApplicationField, raw: string): Validation
           : INCOME_LIST[4];
         return { valid: true, normalised: range };
       }
-      if (lower.includes('not') || lower.includes('skip') || lower.includes('prefer')) {
+      if (value.toLowerCase().includes('not') || value.toLowerCase().includes('skip') || value.toLowerCase().includes('prefer')) {
         return { valid: true, normalised: 'Prefer not to say' };
       }
       const plain = value.match(/([\d,]+)\s*(rupee|rupay|₹)/);
@@ -355,7 +361,7 @@ const NUM_WORDS: Record<string, number> = {
   seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
   'twenty one': 21, 'twenty two': 22, 'twenty three': 23, 'twenty four': 24,
   'twenty five': 25, 'twenty six': 26, 'twenty seven': 27, 'twenty eight': 28,
-  'twenty nine': 29, thirty: 30, thirty one: 31,
+  'twenty nine': 29, thirty: 30, 'thirty one': 31,
 };
 
 export function parseSpokenDate(input: string): string | null {
